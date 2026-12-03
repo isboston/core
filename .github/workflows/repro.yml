@@ -1,0 +1,27 @@
+name: Reproduce tracked format change
+on: [push]
+permissions:
+  contents: read
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eu
+          curl -fsSL --retry 3 https://github.com/ONLYOFFICE/DocumentServer/files/6973897/example.ODT.problem.with.Onlyoffice.odt -o original.odt
+          curl -fsSL --retry 3 https://github.com/Euro-Office/DocumentServer/releases/download/v9.3.8/euro-office-documentserver_9.3.8-0_amd64.deb -o release.deb
+          dpkg-deb -x release.deb /tmp/release
+          bin=$(find /tmp/release -type f -name x2t -print -quit)
+          "$bin" "$PWD/original.odt" "$PWD/intermediate.docx"
+          "$bin" "$PWD/intermediate.docx" "$PWD/result.odt"
+          python3 - <<'PY'
+          import zipfile, xml.etree.ElementTree as E
+          for fn,part in [('original.odt','content.xml'),('intermediate.docx','word/document.xml'),('result.odt','content.xml')]:
+              print(fn)
+              root=E.fromstring(zipfile.ZipFile(fn).read(part))
+              for el in root.iter():
+                  tag=el.tag.split('}')[-1]
+                  if tag in ('changed-region','change-start','change-end','rPrChange','pPrChange','del','ins'):
+                      print(tag,{k.split('}')[-1]:v for k,v in el.attrib.items()})
+          PY
