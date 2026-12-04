@@ -1,10 +1,8 @@
 name: Build (Windows)
 
 on:
-  pull_request:
   push:
-    branches: [main, 'stable-*']
-  workflow_dispatch:
+    branches: [verify/518-x2t]
 
 # A new push to a pull request cancels its previous run, which also keeps an
 # older run from publishing its core package after a newer one. Other runs
@@ -24,7 +22,6 @@ jobs:
           # The arm64 image has only Visual Studio 2026, with the v143
           # toolset of Visual Studio 2022 (14.44) and no Windows 10 SDK
           - { arch: x64,   runner: windows-2022,   sdk: 10.0.22621.0, vc_tools: '' }
-          - { arch: arm64, runner: windows-11-arm, sdk: 10.0.22621.0, vc_tools: '14.44' }
     # A manual run only builds the third-party libraries
     name: ${{ github.event_name == 'workflow_dispatch' && 'third-party' || 'build' }} (windows, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -275,118 +272,21 @@ jobs:
           $env:VCPKG_BINARY_SOURCES = "clear;files,$vcpkgCache,readwrite"
           scripts/build.ps1 -Arch ${{ matrix.arch }} -SdkVersion ${{ matrix.sdk }} -VcToolsVersion '${{ matrix.vc_tools }}' -Ccache '-DEO_NO_WARNINGS=ON'
 
-      # A manual run only builds the third-party libraries, the desktop app's
-      # (Qt, CEF) included, and uploads the ones missing from the remote cache
-      - name: Build the third-party libraries
-        if: github.event_name == 'workflow_dispatch'
+      - name: Verify the slide link in the converted PPTX
         shell: pwsh
         run: |
-          scripts/build.ps1 -Arch ${{ matrix.arch }} -SdkVersion ${{ matrix.sdk }} -VcToolsVersion '${{ matrix.vc_tools }}' -ThirdPartyOnly '-DBUILD_DESKTOP=ON'
-
-      - name: ccache statistics
-        if: always() && github.event_name != 'workflow_dispatch'
-        shell: pwsh
-        run: ccache --show-stats --verbose
-
-      # Only the newest commit's run saves (.github/actions/branch-head)
-      - name: Check branch head
-        if: always()
-        id: branch-head
-        uses: ./.github/actions/branch-head
-
-      # Delete the leg's previous cache first (.github/actions/drop-caches)
-      - name: Drop old vcpkg binary cache
-        if: always() && steps.vcpkg-key.outputs.prefix != '' && hashFiles('.cache/vcpkg/**') != '' && hashFiles('.cache/vcpkg/**') != steps.vcpkg-restored.outputs.hash && steps.branch-head.outputs.head == 'true'
-        uses: ./.github/actions/drop-caches
-        with:
-          prefix: vcpkg-windows-${{ matrix.arch }}-
-
-      # Only when vcpkg added packages: not empty, not what was restored
-      - name: Save vcpkg binary cache
-        if: always() && steps.vcpkg-key.outputs.prefix != '' && hashFiles('.cache/vcpkg/**') != '' && hashFiles('.cache/vcpkg/**') != steps.vcpkg-restored.outputs.hash && steps.branch-head.outputs.head == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/.cache/vcpkg
-          key: ${{ steps.vcpkg-key.outputs.prefix }}${{ github.run_id }}
-
-      # Delete the leg's previous cache first (.github/actions/drop-caches)
-      - name: Drop old ccache
-        if: always() && steps.ccache.outcome == 'success' && !(github.event_name == 'pull_request' && steps.ccache.outputs.cache-matched-key != '' && !contains(steps.ccache.outputs.cache-matched-key, '-pr-')) && steps.branch-head.outputs.head == 'true'
-        uses: ./.github/actions/drop-caches
-        with:
-          prefix: ccache-windows-${{ matrix.arch }}-
-
-      # Even when the build fails or is cancelled, so the next run reuses it,
-      # but not after an unfinished restore: a partial cache would shadow main's.
-      # A PR that started from main's cache doesn't save its own: the repo's
-      # 10 GB of caches would evict main's, which every new PR starts from.
-      - name: Save ccache
-        if: always() && steps.ccache.outcome == 'success' && !(github.event_name == 'pull_request' && steps.ccache.outputs.cache-matched-key != '' && !contains(steps.ccache.outputs.cache-matched-key, '-pr-')) && steps.branch-head.outputs.head == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ steps.ccache-key.outputs.prefix }}${{ github.event_name == 'pull_request' && 'pr-' || '' }}${{ github.run_id }}
-
-      # ------------------------------------------------------------------ #
-      # 10. Upload build artifacts
-      # ------------------------------------------------------------------ #
-      - name: Upload build output
-        if: github.event_name != 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-output-windows-${{ matrix.arch }}
-          path: |
-            build/package/bin/
-            build/package/tools/
-          if-no-files-found: warn
-
-      - name: Pack core
-        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
-        shell: pwsh
-        run: |
-          python scripts/core_package.py pack `
-            --from build/package --out core-package `
-            --platform windows-${{ matrix.arch }} --product desktop `
-            --toolchain "VS $env:VSPATH"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Upload core package
-        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/upload-artifact@v4
-        with:
-          name: core-package-windows-${{ matrix.arch }}-desktop
-          path: core-package/
-          retention-days: 1
-          compression-level: 0
-
-  # Publishes the packages of the legs that passed
-  publish:
-    needs: build
-    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
-    uses: ./.github/workflows/core-package-publish.yml
-    secrets: inherit
-
-  prune-ccache:
-    needs: build
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    permissions:
-      actions: write
-    uses: ./.github/workflows/ccache-prune.yml
-
-  build-summary:
-    # Aggregate job: the branch rules for main require a check called "build",
-    # and this keeps it on the Windows builds, both architectures.
-    name: build
-    needs: build
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check build result
-        run: |
-          result="${{ needs.build.result }}"
-          echo "Windows build result: $result"
-          if [ "$result" = "success" ]; then
-            exit 0
-          fi
-          echo "Windows build failed (result: $result)."
-          exit 1
+          $bin = Get-ChildItem build* -Filter x2t.exe -Recurse | Where-Object { Test-Path (Join-Path $_.DirectoryName x2tlib.dll) } | Select-Object -First 1
+          if (!$bin) { throw "x2t executable missing" }
+          & $bin.FullName "$pwd/OdfFile/Test/test_odf/ExampleFiles/slide_link.fodp" "$pwd/slide-link.pptx"
+          if ($LASTEXITCODE) { throw "Conversion failed" }
+          $zip = [IO.Compression.ZipFile]::OpenRead("$pwd/slide-link.pptx")
+          function part($path) { $reader = [IO.StreamReader]::new($zip.GetEntry($path).Open()); try { [xml]$reader.ReadToEnd() } finally { $reader.Dispose() } }
+          $slide = part 'ppt/slides/slide1.xml'
+          $rels = part 'ppt/slides/_rels/slide1.xml.rels'
+          $clicks = $slide.SelectNodes("//*[local-name()='hlinkClick']")
+          if ($clicks.Count -ne 1) { throw "Expected exactly one linked run" }
+          $click = $clicks[0]
+          $id = $click.GetAttribute('id', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships')
+          if ($click.ParentNode.ParentNode.InnerText -ne 'Next slide' -or $click.action -ne 'ppaction://hlinksldjump') { throw "Wrong run or action" }
+          if (!$id -or $rels.SelectSingleNode("//*[@Id='$id']").Target -ne 'slide2.xml') { throw "Wrong target" }
+          Write-Host "Next slide -> $id -> slide2.xml; surrounding text is unlinked."
