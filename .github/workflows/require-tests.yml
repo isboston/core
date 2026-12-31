@@ -27,8 +27,8 @@
 name: Require tests
 
 on:
-  pull_request:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [verify/pr-754]
 
 permissions:
   contents: read
@@ -45,10 +45,10 @@ jobs:
       - name: Check that feat and fix PRs change tests
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          FILES_URL: ${{ github.event.pull_request.url }}/files
-          CONFIG_URL: repos/${{ github.repository }}/contents/.github/require-tests.json?ref=${{ github.event.pull_request.base.ref }}
+          PR_TITLE: "fix(wmf): use font weight instead of width for text rendering"
+          LABELS: '[]'
+          FILES_URL: repos/Euro-Office/core/pulls/754/files
+          CONFIG_URL: repos/Euro-Office/core/contents/.github/require-tests.json?ref=main
         run: |
           if jq -e 'index("no-tests-needed")' <<<"$LABELS" >/dev/null; then
             echo "The no-tests-needed label is set."

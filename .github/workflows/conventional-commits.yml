@@ -9,8 +9,8 @@
 name: Conventional commits
 
 on:
-  pull_request:
-    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [verify/pr-754]
 
 permissions:
   contents: read
@@ -27,8 +27,8 @@ jobs:
       - name: Check PR title and commit subjects
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          COMMITS_URL: ${{ github.event.pull_request.commits_url }}
+          PR_TITLE: "fix(wmf): use font weight instead of width for text rendering"
+          COMMITS_URL: repos/Euro-Office/core/pulls/754/commits
         run: |
           pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^)]+\))?!?: [^ ].*'
           failed=0
