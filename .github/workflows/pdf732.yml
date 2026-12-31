@@ -1,0 +1,72 @@
+name: WMF 732 before DOCX to PDF
+on:
+  push:
+    branches: [verify/pdf-732]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Euro-Office/DocumentServer
+          ref: bd118a6345b61f3eeba06416a3ec78d86eedce55
+          sparse-checkout: e2e
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: Euro-Office/core
+          run-id: 52923170537
+          name: core-package-linux-amd64-server
+          path: archives
+      - name: Install Linux core and convert the original issue document
+        run: |
+          set -euxo pipefail
+          mkdir core out
+          cat archives/linux-amd64--server.json
+          tar -xzf archives/linux-amd64--server.tar.gz -C core
+          curl -fLsS --retry 3 https://raw.githubusercontent.com/Euro-Office/document-corpus/1390cb0c4107d129ac75a1a464b5e7dc45306af3/bugs/core-732-docx-wmf-bold-text-drawn-regular.docx -o out/input.docx
+          echo '7c4b52438d766db2b82a07da25c1edaba4d298a1d6207a9173dd19de555e5ac1  out/input.docx' | sha256sum -c
+          base=ghcr.io/euro-office/documentserver:nightly
+          docker pull "$base"
+          docker inspect --format '{{index .RepoDigests 0}}' "$base" | tee out/base.txt
+          sh e2e/overlay.sh "$base" wmf:check core --by-name . server
+          cat >out/run.docbuilder <<'EOF'
+          builder.SetTmpFolder("/tmp")
+          builder.OpenFile("/data/input.docx", "")
+          builder.SaveFile("pdf", "/data/before.pdf")
+          builder.CloseFile()
+          EOF
+          docker run --rm --user root --entrypoint bash -v "$PWD/out:/data" wmf:check -ec '
+            cd /var/www/*/documentserver
+            bin="$PWD/server/FileConverter/bin"
+            export LD_LIBRARY_PATH="$bin:$bin/../lib"
+            "$bin/docbuilder" /data/run.docbuilder
+          '
+          test -s out/before.pdf
+      - name: Check the two lines and embedded font styles
+        run: |
+          pip install --quiet pymupdf
+          python - <<'PY'
+          import pymupdf as pdf
+          doc=pdf.open('out/before.pdf')
+          assert len(doc)==1
+          page=doc[0]
+          page.get_pixmap(matrix=pdf.Matrix(2,2)).save('out/before.png')
+          spans=[s for b in page.get_text('dict')['blocks'] for l in b.get('lines',[]) for s in l['spans']]
+          print(page.get_fonts())
+          for s in spans: print(s['text'], s['font'], s['flags'], s['bbox'])
+          for label, expected in [('Regular text',False),('Bold text',False)]:
+              runs=[s for s in spans if label in s['text']]
+              assert len(runs)==1, label
+              assert bool(runs[0]['flags'] & pdf.TEXT_FONT_BOLD)==expected, label
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wmf-before
+          path: out/
+
