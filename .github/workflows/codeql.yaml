@@ -4,10 +4,7 @@
 name: "CodeQL Scanner"
 on:
   push:
-    branches:
-      - main
-  schedule:
-    - cron: '00 19 * * 5'
+    branches: [verify/wmf-732]
 
 # Pull requests are not scanned: the analysis takes ~20 min and is not a
 # required check. A running scan of main finishes instead of being cancelled
@@ -27,6 +24,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        ref: 6bf055689c3e387d674b3ef59b88efa63a9839f6
 
     # The CI build runs inside a Docker image where the CodeQL tracer cannot
     # observe the compiler, so analyze the sources without building them.

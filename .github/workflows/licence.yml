@@ -18,10 +18,8 @@
 name: Licence notices
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
+    branches: [verify/wmf-732]
 
 permissions:
   contents: read
@@ -36,6 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 6bf055689c3e387d674b3ef59b88efa63a9839f6
           fetch-depth: 0
           persist-credentials: false
+      - run: git fetch --no-tags https://github.com/Euro-Office/core.git 'refs/tags/upstream/*:refs/tags/upstream/*'
       - uses: Euro-Office/.github/actions/licence@main # zizmor: ignore[unpinned-uses] organization action, pins the tooling itself

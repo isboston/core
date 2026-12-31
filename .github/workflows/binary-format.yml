@@ -6,9 +6,8 @@
 name: Binary format
 
 on:
-  pull_request:
-    # labeled/unlabeled: re-run when "binary-format-break" is added or removed.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [verify/wmf-732]
 
 permissions:
   contents: read
@@ -21,6 +20,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 6bf055689c3e387d674b3ef59b88efa63a9839f6
           fetch-depth: 0
           persist-credentials: false
 
@@ -32,7 +32,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           ALLOW_BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'binary-format-break') }}
         run: |
-          python3 Test/BinaryFormat/check_binformat_enums.py --base "origin/$BASE_REF" \
+          python3 Test/BinaryFormat/check_binformat_enums.py --base "f51da4fb050ab6d82fd52b38313fe425bda2f763" \
             $([ "$ALLOW_BREAKING" = true ] && echo --allow-breaking)
 
       - name: Tool self-tests

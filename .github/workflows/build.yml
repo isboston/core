@@ -4,10 +4,8 @@
 name: Build
 
 on:
-  pull_request:
   push:
-    branches: [main, 'stable-*']
-  workflow_dispatch:
+    branches: [verify/wmf-732]
 
 # A new push to a pull request cancels its previous run, which also keeps an
 # older run from publishing its core package after a newer one. Other runs
@@ -38,7 +36,7 @@ jobs:
         # QEMU); swap in a self-hosted arm label if you have one.
         include:
           # packages: the core packages this leg publishes
-          - { product: server,  distro: rocky8, arch: amd64, platform: linux-amd64, packages: server desktop, runner: self-hosted }
+          - { product: server,  distro: rocky8, arch: amd64, platform: linux-amd64, packages: server desktop, runner: ubuntu-24.04 }
           - { product: server,  distro: rocky8, arch: arm64, platform: linux-arm64, packages: server desktop, runner: ubuntu-24.04-arm }
     name: build (${{ matrix.product }}, ${{ matrix.distro }}, ${{ matrix.arch }})
     env:
@@ -47,9 +45,14 @@ jobs:
       BUILD_IMAGE: euro-office/core-ci-${{ matrix.product }}-${{ matrix.arch }}:ci
 
     steps:
+    - name: Free disk on hosted runner
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        df -h /
     - name: Checkout repository
       uses: actions/checkout@v4
       with:
+        ref: 6bf055689c3e387d674b3ef59b88efa63a9839f6
         submodules: recursive
 
     # Build environment: the core-base stage of the release Dockerfile
@@ -355,7 +358,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: amd64, runner: self-hosted }
+          - { arch: amd64, runner: ubuntu-24.04 }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     name: third-party (rocky8, ${{ matrix.arch }})
     # build-assets only accepts protected branches: elsewhere it builds
@@ -368,6 +371,10 @@ jobs:
       DESKTOP_IMAGE: euro-office/core-base-desktop-${{ matrix.arch }}:ci
 
     steps:
+    - name: Free disk on hosted runner
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        df -h /
     - name: Checkout repository
       uses: actions/checkout@v4
       with:
@@ -415,6 +422,10 @@ jobs:
     permissions:
       contents: read
     steps:
+    - name: Free disk on hosted runner
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        df -h /
     - name: Checkout repository
       uses: actions/checkout@v4
       with:
@@ -443,6 +454,10 @@ jobs:
     permissions:
       contents: read
     steps:
+    - name: Free disk on hosted runner
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        df -h /
     - name: Checkout repository
       uses: actions/checkout@v4
       with:

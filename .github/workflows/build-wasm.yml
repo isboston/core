@@ -4,10 +4,8 @@
 name: Build WASM
 
 on:
-  pull_request:
   push:
-    branches: [main, 'stable-*']
-  workflow_dispatch:
+    branches: [verify/wmf-732]
 
 # A new push to a pull request cancels its previous run, which also keeps an
 # older run from publishing its core package after a newer one. Other runs
@@ -23,7 +21,7 @@ jobs:
   build-wasm:
     # A manual run only builds the third-party libraries
     name: ${{ github.event_name == 'workflow_dispatch' && 'third-party (wasm)' || 'build-wasm' }}
-    runs-on: [ubuntu-latest, self-hosted]
+    runs-on: ubuntu-24.04
     # actions: write lets the leg delete its previous cache before saving
     permissions:
       actions: write
@@ -62,6 +60,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
+          ref: 6bf055689c3e387d674b3ef59b88efa63a9839f6
           submodules: recursive
 
       # The container runs as root, the checkout belongs to the runner's user.
