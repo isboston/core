@@ -25,15 +25,15 @@ jobs:
       - name: Install Linux core and convert the original issue document
         run: |
           set -euxo pipefail
-          mkdir core out
+          mkdir package732 out
           cat archives/linux-amd64--server.json
-          tar -xzf archives/linux-amd64--server.tar.gz -C core
+          tar -xzf archives/linux-amd64--server.tar.gz -C package732
           curl -fLsS --retry 3 https://raw.githubusercontent.com/Euro-Office/document-corpus/1390cb0c4107d129ac75a1a464b5e7dc45306af3/bugs/core-732-docx-wmf-bold-text-drawn-regular.docx -o out/input.docx
           echo '7c4b52438d766db2b82a07da25c1edaba4d298a1d6207a9173dd19de555e5ac1  out/input.docx' | sha256sum -c
           base=ghcr.io/euro-office/documentserver:nightly
           docker pull "$base"
           docker inspect --format '{{index .RepoDigests 0}}' "$base" | tee out/base.txt
-          sh e2e/overlay.sh "$base" wmf:check core --by-name . server
+          sh e2e/overlay.sh "$base" wmf:check package732 --by-name . server
           cat >out/run.docbuilder <<'EOF'
           builder.SetTmpFolder("/tmp")
           builder.OpenFile("/data/input.docx", "")
