@@ -30,14 +30,25 @@ jobs:
           tar -xzf archives/linux-amd64--server.tar.gz -C package732
           curl -fLsS --retry 3 https://raw.githubusercontent.com/Euro-Office/document-corpus/1390cb0c4107d129ac75a1a464b5e7dc45306af3/bugs/core-732-docx-wmf-bold-text-drawn-regular.docx -o out/input.docx
           echo '7c4b52438d766db2b82a07da25c1edaba4d298a1d6207a9173dd19de555e5ac1  out/input.docx' | sha256sum -c
-          base=ghcr.io/euro-office/documentserver:nightly
+          base=ghcr.io/euro-office/documentserver@sha256:c22dcdbc5ce83abc131da507754d6790977831bb359932dca6fb39d1a2432b77
           docker pull "$base"
           docker inspect --format '{{index .RepoDigests 0}}' "$base" | tee out/base.txt
           sh e2e/overlay.sh "$base" wmf:check package732 --by-name . server
-          cat >out/run.docbuilder <<'EOF'
+          python - <<'PY'
+          import zipfile,struct
+          with zipfile.ZipFile('out/input.docx') as src, zipfile.ZipFile('out/regular.docx','w') as dst:
+              for entry in src.infolist():
+                  data=src.read(entry)
+                  if entry.filename=='word/media/bold.wmf':
+                      assert struct.unpack_from('<h',data,136)==(700,)
+                      data=data[:136]+struct.pack('<h',400)+data[138:]
+                  dst.writestr(entry,data)
+          PY
+          for pair in input:before regular:regular; do
+            cat >out/run.docbuilder <<EOF
           builder.SetTmpFolder("/tmp")
-          builder.OpenFile("/data/input.docx", "")
-          builder.SaveFile("pdf", "/data/before.pdf")
+          builder.OpenFile("/data/${pair%:*}.docx", "")
+          builder.SaveFile("pdf", "/data/${pair#*:}.pdf")
           builder.CloseFile()
           EOF
           docker run --rm --user root --entrypoint bash -v "$PWD/out:/data" wmf:check -ec '
@@ -46,23 +57,29 @@ jobs:
             export LD_LIBRARY_PATH="$bin:$bin/../lib"
             "$bin/docbuilder" /data/run.docbuilder
           '
-          test -s out/before.pdf
-      - name: Check the two lines and embedded font styles
+          done
+      - name: Compare rendered lines with the all-regular control
         run: |
-          pip install --quiet pymupdf
+          pip install --quiet pymupdf pillow
           python - <<'PY'
           import pymupdf as pdf
-          doc=pdf.open('out/before.pdf')
-          assert len(doc)==1
-          page=doc[0]
-          page.get_pixmap(matrix=pdf.Matrix(2,2)).save('out/before.png')
-          spans=[s for b in page.get_text('dict')['blocks'] for l in b.get('lines',[]) for s in l['spans']]
-          print(page.get_fonts())
-          for s in spans: print(s['text'], s['font'], s['flags'], s['bbox'])
-          for label, expected in [('Regular text',False),('Bold text',False)]:
-              runs=[s for s in spans if label in s['text']]
-              assert len(runs)==1, label
-              assert bool(runs[0]['flags'] & pdf.TEXT_FONT_BOLD)==expected, label
+          from PIL import Image
+          def render(name):
+              doc=pdf.open(f'out/{name}.pdf')
+              assert len(doc)==1
+              p=doc[0].get_pixmap(matrix=pdf.Matrix(2,2))
+              im=Image.frombytes("RGB",(p.width,p.height),p.samples)
+              im.crop((100,120,550,345)).save(f'out/{name}.png')
+              return im.convert("L")
+          orig=render('before')
+          control=render('regular')
+          for label,y,bold in [('Regular text',120,False),('Bold text',235,False)]:
+              a,b=[im.crop((100,y,550,y+110)) for im in (orig,control)]
+              def ink(im): return sum(im.histogram()[:150])
+              print(label,'original vs control dark pixels:',ink(a),ink(b))
+              assert ink(b)>2000
+              if bold: assert ink(a)>ink(b)*1.2
+              else: assert a.tobytes()==b.tobytes()
           PY
       - uses: actions/upload-artifact@v4
         if: always()
